@@ -41,6 +41,17 @@ class ValidationTests(unittest.TestCase):
     def test_broken_hook_path(self):
         p=self.root/'.claude/settings.json';o=json.loads(p.read_text());o['hooks']['SessionStart'][0]['hooks'][0]['args']=['missing'];p.write_text(json.dumps(o))
         self.assertTrue(any('unexpected path' in e for e in MOD.validate(self.root)))
+    def test_git_guard_cannot_disappear(self):
+        p=self.root/'.claude/settings.json';o=json.loads(p.read_text());del o['hooks']['PreToolUse'];p.write_text(json.dumps(o))
+        self.assertTrue(any('git-guard' in e for e in MOD.validate(self.root)))
+    def test_design_studio_is_optional(self):
+        for name in MOD.DESIGN: (self.root/f'.claude/agents/{name}.md').unlink()
+        for doc in MOD.DESIGN_DOCS: (self.root/doc).unlink()
+        errors=MOD.validate(self.root)
+        self.assertFalse([e for e in errors if 'agent set differs' in e or 'missing reference' in e or 'DESIGN' in e or 'docs/design' in e], errors)
+    def test_partial_design_studio_is_rejected(self):
+        (self.root/'.claude/agents/ui-designer.md').unlink()
+        self.assertTrue(any('agent set differs' in e for e in MOD.validate(self.root)))
 
 if __name__ == '__main__':
     unittest.main()

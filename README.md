@@ -3,7 +3,7 @@
 A drop-in kit that turns Claude Code into a small product team for any project. The main Claude session acts as **PM** (project manager) and runs two teams:
 
 - **Development team:** 17 specialist agents (frontend, backend, QA, security, accessibility, Figma intake, and more) that build and verify code.
-- **Design studio:** 17 UI/UX agents led by a design director that research, design, audit and test products in Figma, with explicit rules against generic, AI-looking output. They start only when you say so and run up to 12 at once.
+- **Design studio:** 17 UI/UX agents led by a design director that research, design, audit and test products in Figma, with explicit rules against generic, AI-looking output. Optional: the installer adds it only if you ask. Once installed, they start only when you say so and run up to 12 at once.
 
 The kit also includes spec templates, design-studio docs, Figma helpers, test scripts, and token-usage reporting.
 
@@ -22,7 +22,7 @@ The kit also includes spec templates, design-studio docs, Figma helpers, test sc
 | **Design to code** | Figma REST helper and pixel-diff tool for comparing the running app against Figma renders. |
 | **Testing** | Playwright route smoke test and keyboard/axe accessibility checks. |
 | **Reporting** | Token usage by model, area, and agent, plus a final report template. |
-| **Safety** | Scoped permissions; force-push, `git reset --hard`, `git clean` and similar commands are denied. The team never pushes or deploys on its own. |
+| **Safety** | Scoped permissions, plus a `git-guard` hook that reads every Bash and PowerShell command the way git does. It blocks pushes, force pushes in any form (`--force` at the end, `--force-with-lease`, `+main`, abbreviations like `--force-w`), `reset --hard`, `clean`, discarding checkouts and `stash`, and fails closed on commands it can't read. The team never pushes or deploys on its own. |
 
 ## The development team
 
@@ -47,6 +47,8 @@ The kit also includes spec templates, design-studio docs, Figma helpers, test sc
 | `prompt-engineer` | opus | Improves agent instructions and routing through evals |
 
 ## The design studio (UI/UX in Figma)
+
+**Optional.** Projects that don't design in Figma can skip it: the installer asks, or pass `-Design no`. Run the installer again with `-Design yes` to add it later.
 
 A 17-agent design team led by `design-director`. It researches, designs, animates, audits and usability-tests products inside one Figma file, and writes no production code. Each product gets a project file at `docs/design/<project>/PROJECT.md`, copied from `docs/design/projects/TEMPLATE-PROJECT.md`.
 
@@ -126,6 +128,7 @@ Designing in Figma therefore **requires the Figma MCP**, connected under the ser
     *.template.md           Blank templates for profile, state, handoff
     references/             FRONTEND-CRAFT.md, NEXTJS.md, FIGMA-BUILD.md
   hooks/session-start.mjs   Loads STATE.md into the session
+  hooks/git-guard.mjs       Blocks pushes and work-destroying git commands before they run
   hooks/office-event.mjs    Optional: logs short agent activity labels to .claude/office/ for the live office
   settings.json             Permissions and hook config
 specs/_template/        requirements, design, tasks, slice-brief, qa-report
@@ -164,6 +167,7 @@ The installer:
 - copies every kit file and **skips files that already exist** (it never overwrites),
 - creates `CLAUDE.md`, or appends the team section from `CLAUDE.kit.md` to an existing one,
 - adds `.env`, `.figma/`, `.claude/settings.local.json`, spreadsheets and `private/` to `.gitignore`,
+- asks whether you want the optional **design studio** (pass `-Design yes` or `-Design no` to skip the question); without it, the 17 design agents, their docs, the claims script and the Figma MCP config are not copied,
 - asks whether you want the optional **live office** (pass `-Office yes` or `-Office no` to skip the question).
 
 ## Live office (optional)
@@ -223,7 +227,7 @@ node --test scripts/claude-team/*.test.mjs
 
 ## Ground rules
 
-- The team **never pushes to git or deploys**. `release-engineer` only reports release readiness.
+- The team **never pushes to git or deploys**. `release-engineer` only reports release readiness. Deny rules and the `git-guard` hook enforce this; branch protection on your Git host is the last line.
 - Work is `VERIFIED COMPLETE` only when the essential checks actually ran and no blocking findings remain. A check that couldn't run is reported as `BLOCKED` or `NOT RUN`, never as a pass.
 - Secrets stay in `.env` and never appear in chat, logs, or commits.
 - Each agent run is tagged by area (for example `[home/desktop/hero]` or `[general/pm]`) so the token report can split usage by area.

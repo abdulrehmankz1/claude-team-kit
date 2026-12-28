@@ -13,7 +13,9 @@ except ImportError:
 
 EXPECTED = set('backend-dev code-reviewer creative-director cyber-security figma-analyst frontend-dev-2 frontend-dev motion-dev qa-tester qa-visual security-reviewer senior-dev system-design-architect prompt-engineer accessibility-specialist performance-engineer release-engineer'.split())
 DESIGN = set('design-director ux-researcher information-architect ux-writer design-system-designer mobile-designer localisation-designer data-viz-designer design-handoff-specialist product-designer ui-designer motion-designer edge-case-specialist qa-usability-lead design-system-auditor accessibility-localisation-auditor product-logic-compliance-auditor'.split())
-EXPECTED |= DESIGN
+# The design studio is optional: a project has all 17 design agents and their docs, or none of them.
+DESIGN_DOCS = {'.claude/team/DESIGN-PLAYBOOK.md','.claude/team/DESIGN-STANDARDS.md','.claude/team/DESIGN-STUDIO.md','.claude/team/references/FIGMA-BUILD.md','docs/design/STUDIO-PLAYBOOK.md','docs/design/STUDIO-SETUP.md','docs/design/projects/TEMPLATE-PROJECT.md'}
+GIT_GUARD = '${CLAUDE_PROJECT_DIR}/.claude/hooks/git-guard.mjs'
 DESIGN_FIELDS = {'mcpServers','effort','memory','color','maxTurns'}
 READ_ONLY = {'senior-dev', 'code-reviewer', 'security-reviewer'}
 INHERITED_TESTERS = {'qa-visual', 'accessibility-specialist', 'performance-engineer'}
@@ -54,7 +56,9 @@ def validate(root):
             errors.append(message)
     agents = root / '.claude/agents'
     actual = {p.stem for p in agents.glob('*.md')}
-    require(actual == EXPECTED, f'agent set differs: missing={sorted(EXPECTED-actual)}, extra={sorted(actual-EXPECTED)}')
+    design_installed = bool(actual & DESIGN)
+    expected = EXPECTED | DESIGN if design_installed else EXPECTED
+    require(actual == expected, f'agent set differs: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}')
     for p in sorted(agents.glob('*.md')):
         try:
             text = p.read_text(encoding='utf-8')
@@ -93,7 +97,7 @@ def validate(root):
         try:
             obj = json.loads(p.read_text(), object_pairs_hook=unique_json)
             require(obj.get('$schema') == 'https://json.schemastore.org/claude-code-settings.json', f'{p.name}: incorrect schema reference')
-            require(set(obj) <= {'$schema','permissions','hooks'}, f'{p.name}: unexpected top-level config field')
+            require(set(obj) <= {'$schema','permissions','hooks','attribution'}, f'{p.name}: unexpected top-level config field')
             permissions = obj.get('permissions', {})
             require(permissions.get('defaultMode') == 'acceptEdits', f'{p.name}: expected preserved acceptEdits autonomy')
             require(set(permissions) <= {'defaultMode','allow','ask','deny'}, f'{p.name}: unexpected permission field')
@@ -115,13 +119,19 @@ def validate(root):
                         require(h.get('type') == 'command' and h.get('command') == 'node', 'SessionStart: Node exec form expected')
                         require(h.get('args') == ['${CLAUDE_PROJECT_DIR}/.claude/hooks/session-start.mjs'], 'SessionStart: unexpected path/arguments')
                         require(h.get('timeout') == 10, 'SessionStart: bounded timeout required')
+                guards = [h for group in obj.get('hooks', {}).get('PreToolUse', []) if group.get('matcher') == 'Bash|PowerShell'
+                          for h in group.get('hooks', []) if h.get('args') == [GIT_GUARD]]
+                require(len(guards) == 1 and guards[0].get('command') == 'node' and guards[0].get('timeout') == 10,
+                        'PreToolUse: git-guard hook on Bash|PowerShell missing')
         except (ValueError, OSError, TypeError) as exc:
             errors.append(f'{p.name}: {exc}')
-    for required in ['.claude/settings.json','.claude/settings.local.json','.claude/hooks/session-start.mjs','CLAUDE.md','.claude/team/ENGINEERING-STANDARDS.md','.claude/team/PM-PLAYBOOK.md','.claude/team/PROJECT-PROFILE.md','.claude/team/STATE.md','.claude/team/HANDOFF.template.md','.claude/team/references/FRONTEND-CRAFT.md','.claude/team/references/NEXTJS.md','.claude/team/DESIGN-PLAYBOOK.md','.claude/team/DESIGN-STANDARDS.md','.claude/team/references/FIGMA-BUILD.md','.claude/team/DESIGN-STUDIO.md','docs/design/STUDIO-PLAYBOOK.md','docs/design/STUDIO-SETUP.md','docs/design/projects/TEMPLATE-PROJECT.md','specs/_template/requirements.md','specs/_template/design.md','specs/_template/tasks.md','evals/claude-team/scenarios.json']:
+    for required in ['.claude/hooks/git-guard.mjs','.claude/settings.json','.claude/settings.local.json','.claude/hooks/session-start.mjs','CLAUDE.md','.claude/team/ENGINEERING-STANDARDS.md','.claude/team/PM-PLAYBOOK.md','.claude/team/PROJECT-PROFILE.md','.claude/team/STATE.md','.claude/team/HANDOFF.template.md','.claude/team/references/FRONTEND-CRAFT.md','.claude/team/references/NEXTJS.md','specs/_template/requirements.md','specs/_template/design.md','specs/_template/tasks.md','evals/claude-team/scenarios.json'] + (sorted(DESIGN_DOCS) if design_installed else []):
         require((root/required).is_file(), f'missing required file: {required}')
     # Resolve canonical .claude Markdown references, not arbitrary prose filenames.
     for p in root.rglob('*.md'):
         for reference in re.findall(r'(?<![\w/])(?:\.claude/[A-Za-z0-9_./-]+\.md)', p.read_text()):
+            if not design_installed and (reference in DESIGN_DOCS or Path(reference).stem in DESIGN):
+                continue  # the playbooks mention the optional studio; it is fine for it to be absent
             require((root/reference).is_file(), f'{p.relative_to(root)}: missing reference {reference}')
     bootstrap = root/'CLAUDE.md'
     if bootstrap.exists():
@@ -150,5 +160,6 @@ if __name__ == '__main__':
     if failures:
         print('FAIL\n' + '\n'.join(failures))
         sys.exit(1)
-    print('PASS: 34 agent definitions (17 development, 17 design), YAML/JSON structure, permissions, hook config, imports/references and evaluation schema.')
+    studio = 'with' if (args.root.resolve()/'.claude/agents/design-director.md').is_file() else 'without'
+    print(f'PASS: agent definitions (17 development, {studio} the 17-agent design studio), YAML/JSON structure, permissions, hook config, imports/references and evaluation schema.')
     print('Static kit-subset checks only. Claude loading and live behavioral evaluations are NOT RUN.')
